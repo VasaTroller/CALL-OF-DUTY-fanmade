@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CALL OF DUTY fanmade</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        /* Custom styles for the military/tactical theme */
+        @import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+        
+        body {
+            background-color: #1a1a1a;
+            color: #d1d5db; /* Light gray text */
+            font-family: 'VT323', monospace; /* Monospace/Terminal font for a tactical feel */
+            min-height: 10vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            user-select: none; /* Disable text selection for better game feel */
+        }
+
+        #game-container {
+            background-color: #0d0d0d;
+            border: 4px solid #4b5563; /* Dark border */
+            border-radius: 12px;
+            box-shadow: 0 0 30px rgba(75, 85, 99, 0.4);
+            max-width: 90vw;
+            width: 800px;
+            overflow: hidden; 
+            position: relative; /* Needed for HUD and crosshair overlay */
+        }
+
+        #gameCanvas {
+            display: block;
+            background-color: #2b3a2b; 
+            border-radius: 0 0 8px 8px;
+            cursor: pointer; /* Suggests interactivity */
+            width: 100%;
+            height: 600px; 
+        }
+
+        .status-bar {
+            background-color: #111827; /* Dark slate */
+            color: #10b981; /* Green text for HUD */
+            padding: 8px 16px;
+            border-bottom: 2px solid #4b5563;
+            border-radius: 8px 8px 0 0;
+            display: flex;
+            justify-content: space-between;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            z-index: 10;
+            flex-wrap: wrap; /* Allow wrap for smaller screens */
+        }
+
+        .hud-value {
+            font-size: 1.5rem;
+            text-shadow: 0 0 5px #10b981;
+            padding-right: 16px;
+        }
+
+        .btn-game {
+            transition: all 0.1s ease;
+            box-shadow: 0 4px 0 0 #0f4f3e;
+        }
+
+        .btn-game:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 5px 0 0 #0f4f3e;
+        }
+
+        .btn-game:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 0 #0f4f3e;
+        }
+
+        /* Modal Styles */
+        .modal-backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: rgba(0, 0, 0, 0.75);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+        .modal-content {
+            background-color: #111827;
+            padding: 30px;
+            border-radius: 10px;
+            border: 3px solid #ef4444; /* Red border for danger/game over */
+            max-width: 400px;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(239, 68, 68, 0.5);
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+
+    <div id="game-container">
+        <!-- The actual Three.js canvas will be placed here -->
+        <div id="gameCanvas"></div> 
+        
+        <!-- HUD Overlay -->
+        <div class="status-bar">
+            <div id="scoreDisplay" class="hud-value">SCORE: 0000</div>
+            <div id="ammoDisplay" class="hud-value">AMMO: 30 / 90</div>
+            <div id="healthDisplay" class="hud-value">HEALTH: 100</div>
+            <div id="squadDisplay" class="hud-value text-blue-400">SQUAD: 2</div>
+        </div>
+
+        <!-- Crosshair Overlay -->
+        <div id="crosshair" class="fixed top-1/2 left-1/2 w-4 h-4 border-2 border-red-500 rounded-full transform -translate-x-1/2 -translate-y-1/2 z-50 pointer-events-none" style="display: none;"></div>
+    </div>
+
+    <div class="flex flex-wrap justify-center space-x-2 mt-4 w-full max-w-xl">
+        <button id="startGameBtn" class="btn-game bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-6 rounded-lg text-lg">
+            START MISSION
+        </button>
+        <button id="reloadBtn" class="btn-game bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-6 rounded-lg text-lg">
+            RELOAD (R)
+        </button>
+        <button id="highScoresBtn" class="btn-game bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-6 rounded-lg text-lg">
+            HIGH SCORES
+        </button>
+    </div>
+    
+    <div id="modalContainer" style="display: none;"></div>
+
+    <script type="module">
+        // --- Firebase Imports ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, addDoc, collection, query, limit, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Firebase Setup and Authentication ---
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db, auth, userId;
+        let isAuthReady = false;
+
+        const HIGHSCORES_PATH = `artifacts/${appId}/public/data/highscores`;
+        
+        // Game boundaries (World size)
+        const ARENA_SIZE = 100;
+        const PLAYER_HEIGHT = 1.7; 
+        const PLAYER_RADIUS = 1.0; 
+
+        // Three.js Globals
+        let scene, camera, renderer, clock, raycaster;
+        
+        // Game Constants
+        const MAX_AMMO = 30;
+        const MAX_RESERVE = 90;
+        const FIRE_RATE = 150; 
+        const PLAYER_SPEED = 8; 
+        const MOUSE_SENSITIVITY = 0.002;
+
+        let gameState = 'STOPPED'; // STOPPED, RUNNING, GAME_OVER
+        let player; // Player instance holds the controller Object3D
+        let enemies = [];
+        let teammates = []; 
+        let enemyBullets = []; 
+        let teamBullets = []; 
+        let lootItems = []; 
+        let keys = {};
+        let isMouseDown = false;
+        let lastBulletTime = 0;
+        let score = 0;
+        let enemySpawnInterval;
+        let isPointerLocked = false;
+        let gameInitialized = false;
+
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const ammoDisplay = document.getElementById('ammoDisplay');
+        const healthDisplay = document.getElementById('healthDisplay');
+        const squadDisplay = document.getElementById('squadDisplay'); 
+        const crosshair = document.getElementById('crosshair');
+        
+        if (firebaseConfig) {
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+
+            async function authenticate() {
+                try {
+                    if (initialAuthToken) {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    userId = auth.currentUser?.uid || crypto.randomUUID();
+                    isAuthReady = true;
+                    fetchHighScores(true);
+                } catch (error) {
+                    console.error("Firebase Auth failed:", error);
+                    userId = crypto.randomUUID();
+                    isAuthReady = true;
+                }
+            }
+            authenticate();
+        } else {
+            userId = crypto.randomUUID();
+            isAuthReady = true;
+        }
+
+        /**
+         * Saves the current score to Firestore.
+         */
+        async function saveHighScore(score) {
+            if (!isAuthReady || !db) {
+                console.warn("Firestore not ready or configured. Score not saved.");
+                return;
+            }
+
+            try {
+                await addDoc(collection(db, HIGHSCORES_PATH), {
+                    userId: userId,
+                    score: score,
+                    timestamp: new Date().getTime()
+                });
+            } catch (e) {
+                console.error("Error adding document: ", e);
+            }
+        }
+
+        /**
+         * Fetches and displays the top 10 high scores.
+         */
+        async function fetchHighScores(silent = false) {
+            if (!isAuthReady || !db) {
+                if (!silent) showModal("High Scores", "Cannot fetch scores. Database connection not established.", [{ text: "OK", action: closeModal }]);
+                return;
+            }
+            
+            if (!silent) showModal("Loading Scores...", "Fetching top scores from the tactical database...", [], true); 
+
+            try {
+                const highscoresCollection = collection(db, HIGHSCORES_PATH);
+                const q = query(highscoresCollection, limit(50)); 
+
+                const querySnapshot = await getDocs(q);
+                let scores = [];
+                querySnapshot.forEach((doc) => {
+                    const data = doc.data();
+                    scores.push({
+                        score: data.score,
+                        userId: data.userId,
+                        timestamp: data.timestamp
+                    });
+                });
+
+                scores.sort((a, b) => b.score - a.score);
+                const topScores = scores.slice(0, 10);
+
+                let scoreListHtml = `<p class="mb-4 text-sm text-gray-400">Your User ID: <span class="text-green-400 break-all">${userId}</span></p>`;
+                scoreListHtml += '<ol class="list-decimal text-left mx-auto max-w-xs space-y-2">';
+                
+                if (topScores.length === 0) {
+                    scoreListHtml += '<li class="text-red-400">No scores recorded yet. Be the first!</li>';
+                } else {
+                    topScores.forEach((s, index) => {
+                        const isYou = s.userId === userId;
+                        scoreListHtml += `
+                            <li class="${isYou ? 'text-yellow-400 font-bold' : 'text-gray-300'} ml-4">
+                                ${index + 1}. ${s.score} points - ${isYou ? 'YOU' : 'Agent ' + s.userId.substring(0, 6)}
+                            </li>`;
+                    });
+                }
+                scoreListHtml += '</ol>';
+
+                if (!silent) showModal("HIGH SCORES - TOP 10 AGENTS", scoreListHtml, [{ text: "ACKNOWLEDGED", action: closeModal }]);
+
+            } catch (e) {
+                console.error("Error fetching high scores: ", e);
+                if (!silent) showModal("ERROR", "Failed to retrieve high scores. Check console for details.", [{ text: "DISMISS", action: closeModal }]);
+            }
+        }
+
+        // --- Utility Functions & Modal ---
+
+        const modalContainer = document.getElementById('modalContainer');
+
+        function showModal(title, content, actions = [], isLoading = false) {
+            let actionsHtml = (actions || []).map(action => `
+                <button 
+                    class="btn-game bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg mt-4 text-sm"
+                    onclick="window.${action.action.name}()"
+                >
+                    ${action.text}
+                </button>
+            `).join('');
+
+            if (isLoading) {
+                content += '<div class="mt-4"><div class="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-red-500 mx-auto"></div></div>';
+            }
+
+            modalContainer.innerHTML = `
+                <div class="modal-backdrop" id="currentModal">
+                    <div class="modal-content">
+                        <h2 class="text-2xl font-bold mb-3 ${title.includes("FAILED") ? 'text-red-500' : 'text-green-500'}">${title}</h2>
+                        <div class="text-base">${content}</div>
+                        <div class="flex justify-center space-x-4">${actionsHtml}</div>
+                    </div>
+                </div>
+            `;
+            modalContainer.style.display = 'block';
+        }
+
+        function closeModal() {
+            modalContainer.style.display = 'none';
+        }
+
+        // --- Three.js Setup and Environment ---
+        
+        // Define common Three.js materials
+        const materialEnemy = new THREE.MeshLambertMaterial({ color: 0xef4444 }); // Red
+        const materialTeammate = new THREE.MeshLambertMaterial({ color: 0x3b82f6 }); // Blue
+        const materialHit = new THREE.MeshBasicMaterial({ color: 0xffa0a0 });
+        const materialGround = new THREE.MeshLambertMaterial({ color: 0x2b3a2b });
+        const materialWall = new THREE.MeshLambertMaterial({ color: 0x4b5563 });
+        const materialObstacle = new THREE.MeshLambertMaterial({ color: 0x374151 }); 
+        const materialLoot = new THREE.MeshBasicMaterial({ color: 0x10b981 }); // Green for health pack
+        
+        // Define common geometry
+        const geomUnit = new THREE.BoxGeometry(3, 3, 3);
+        const geomBullet = new THREE.SphereGeometry(0.2, 8, 8);
+        
+        function setupThreeJS() {
+            const container = document.getElementById('gameCanvas');
+            
+            // 1. Scene
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a1a1a);
+
+            // 2. Camera (Perspective for FPS)
+            camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
+            raycaster = new THREE.Raycaster();
+
+            // 3. Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            container.appendChild(renderer.domElement);
+
+            // 4. Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5); 
+            directionalLight.position.set(50, 100, 50);
+            scene.add(directionalLight);
+
+            // 5. Arena (Floor and Walls)
+            
+            // Floor
+            const groundGeometry = new THREE.PlaneGeometry(ARENA_SIZE, ARENA_SIZE);
+            const floor = new THREE.Mesh(groundGeometry, materialGround);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = 0;
+            floor.name = 'ArenaFloor';
+            scene.add(floor);
+
+            // Walls (using BoxGeometry for simple walls)
+            const wallHeight = 10;
+            const wallThickness = 1;
+            
+            const wallGeomH = new THREE.BoxGeometry(ARENA_SIZE, wallHeight, wallThickness);
+            const wallGeomV = new THREE.BoxGeometry(wallThickness, wallHeight, ARENA_SIZE);
+
+            // Back Wall (-Z)
+            const wall1 = new THREE.Mesh(wallGeomH, materialWall);
+            wall1.position.set(0, wallHeight / 2, -ARENA_SIZE / 2);
+            wall1.name = 'ArenaWall';
+            scene.add(wall1);
+
+            // Front Wall (+Z)
+            const wall2 = new THREE.Mesh(wallGeomH, materialWall);
+            wall2.position.set(0, wallHeight / 2, ARENA_SIZE / 2);
+            wall2.name = 'ArenaWall';
+            scene.add(wall2);
+            
+            // Right Wall (+X)
+            const wall3 = new THREE.Mesh(wallGeomV, materialWall);
+            wall3.position.set(ARENA_SIZE / 2, wallHeight / 2, 0);
+            wall3.name = 'ArenaWall';
+            scene.add(wall3);
+
+            // Left Wall (-X)
+            const wall4 = new THREE.Mesh(wallGeomV, materialWall);
+            wall4.position.set(-ARENA_SIZE / 2, wallHeight / 2, 0);
+            wall4.name = 'ArenaWall';
+            scene.add(wall4);
+            
+            // 6. Add Simple Obstacles/Cover ("Houses" functionality)
+            function addObstacle(x, z, w, h, d, rotationY = 0) {
+                const geom = new THREE.BoxGeometry(w, h, d);
+                const mesh = new THREE.Mesh(geom, materialObstacle);
+                mesh.position.set(x, h / 2, z);
+                mesh.rotation.y = rotationY;
+                mesh.name = 'Obstacle';
+                scene.add(mesh);
+            }
+            
+            // Central Cover
+            addObstacle(0, 0, 15, 3, 3, Math.PI / 4);
+            // Corner Covers
+            addObstacle(20, 20, 8, 3, 8);
+            addObstacle(-25, -15, 10, 3, 4, Math.PI / 8);
+            addObstacle(10, -30, 4, 3, 10);
+
+
+            clock = new THREE.Clock();
+            gameInitialized = true;
+        }
+
+
+        // --- Game Classes (Simplified for FPS) ---
+
+        class Player {
+            constructor() {
+                // The Player Body (Controller) handles position and Yaw rotation
+                this.body = new THREE.Object3D();
+                this.body.position.set(0, 0, 0); // Starting point
+                scene.add(this.body);
+
+                // The Camera is attached to the body, offset for eye level (Handles Pitch rotation)
+                camera.position.set(0, PLAYER_HEIGHT, 0);
+                this.body.add(camera);
+                
+                this.health = 100;
+                this.currentAmmo = MAX_AMMO;
+                this.reserveAmmo = MAX_RESERVE;
+                this.isReloading = false;
+                this.reloadTime = 1500;
+                this.lastReloadTime = 0;
+                this.velocity = new THREE.Vector3();
+            }
+
+            update(delta) {
+                if (this.health <= 0) return;
+
+                const speed = PLAYER_SPEED * delta;
+                this.velocity.set(0, 0, 0);
+
+                // FIX APPLIED HERE: Changed base forward vector from (0, 0, 1) to (0, 0, -1)
+                // This correctly aligns the movement vector with the camera's negative Z-axis view direction.
+                const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.body.quaternion);
+                forward.y = 0;
+                forward.normalize();
+                
+                const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.body.quaternion);
+                right.y = 0;
+                right.normalize();
+
+                // Apply movement based on controller direction
+                if (keys['w'] || keys['W'] || keys['ArrowUp']) {
+                    // W: Move FORWARD (Add velocity)
+                    this.velocity.add(forward.multiplyScalar(speed));
+                }
+                if (keys['s'] || keys['S'] || keys['ArrowDown']) {
+                    // S: Move BACKWARD (Subtract velocity)
+                    this.velocity.sub(forward.multiplyScalar(speed));
+                }
+                if (keys['a'] || keys['A'] || keys['ArrowLeft']) {
+                    this.velocity.sub(right.multiplyScalar(speed));
+                }
+                if (keys['d'] || keys['D'] || keys['ArrowRight']) {
+                    this.velocity.add(right.multiplyScalar(speed));
+                }
+                
+                this.body.position.add(this.velocity);
+
+                // Clamp position within arena boundaries
+                const halfSize = ARENA_SIZE / 2 - PLAYER_RADIUS;
+                this.body.position.x = THREE.MathUtils.clamp(this.body.position.x, -halfSize, halfSize);
+                this.body.position.z = THREE.MathUtils.clamp(this.body.position.z, -halfSize, halfSize);
+
+                // Update HUD
+                healthDisplay.textContent = `HEALTH: ${this.health}`;
+                ammoDisplay.textContent = `AMMO: ${this.currentAmmo} / ${this.reserveAmmo}`;
+                squadDisplay.textContent = `SQUAD: ${teammates.length}`;
+
+                // Handle Reloading status
+                if (this.isReloading) {
+                    const reloadTimeElapsed = Date.now() - this.lastReloadTime;
+                    const progress = Math.min(1, reloadTimeElapsed / this.reloadTime);
+                    ammoDisplay.textContent = `RELOADING... (${Math.round(progress * 100)}%)`;
+                }
+            }
+
+            reload() {
+                if (this.isReloading || this.reserveAmmo <= 0 || this.currentAmmo === MAX_AMMO) return;
+
+                this.isReloading = true;
+                this.lastReloadTime = Date.now();
+
+                setTimeout(() => {
+                    const needed = MAX_AMMO - this.currentAmmo;
+                    const transfer = Math.min(needed, this.reserveAmmo);
+                    
+                    this.currentAmmo += transfer;
+                    this.reserveAmmo -= transfer;
+                    this.isReloading = false;
+                }, this.reloadTime);
+            }
+
+            shoot() {
+                if (this.health <= 0 || this.isReloading || this.currentAmmo <= 0 || gameState !== 'RUNNING' || !isPointerLocked) return;
+
+                const now = Date.now();
+                if (now - lastBulletTime < FIRE_RATE) return;
+
+                lastBulletTime = now;
+                this.currentAmmo--;
+                
+                // Raycaster checks for hits from camera (which is attached to the body)
+                raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+                // Only targets enemies (not teammates)
+                const targetMeshes = enemies.map(e => e.mesh);
+                const intersects = raycaster.intersectObjects(targetMeshes);
+
+                if (intersects.length > 0) {
+                    const hitMesh = intersects[0].object;
+                    const enemy = enemies.find(e => e.mesh === hitMesh);
+                    
+                    if (enemy) {
+                        enemy.takeDamage(20);
+                        
+                        // Visual hit effect
+                        const originalMaterial = enemy.mesh.material;
+                        enemy.mesh.material = materialHit;
+                        setTimeout(() => {
+                            if (enemy.health > 0) {
+                                enemy.mesh.material = originalMaterial;
+                            }
+                        }, 50);
+                    }
+                }
+            }
+            
+            // New method to gain health from loot
+            heal(amount) {
+                this.health = Math.min(100, this.health + amount);
+            }
+
+            takeDamage(amount) {
+                this.health -= amount;
+                this.health = Math.max(0, this.health);
+                if (this.health <= 0) {
+                    gameOver();
+                }
+            }
+        }
+
+        // Base Bullet Class
+        class Bullet {
+            constructor(startPos, direction, damage, material) {
+                this.speed = 30;
+                this.damage = damage;
+                this.mesh = new THREE.Mesh(geomBullet, material);
+                this.mesh.position.copy(startPos);
+                scene.add(this.mesh);
+                this.direction = direction.normalize();
+                this.isDisposed = false;
+            }
+            
+            dispose() {
+                if (this.isDisposed) return;
+                scene.remove(this.mesh);
+                this.mesh.geometry.dispose();
+                this.isDisposed = true;
+            }
+            
+            // Check for out of bounds
+            isOutOfBounds() {
+                const halfSize = ARENA_SIZE / 2;
+                return Math.abs(this.mesh.position.x) > halfSize || Math.abs(this.mesh.position.z) > halfSize;
+            }
+        }
+
+        // Enemy Bullet Class (Red, damages player and teammates)
+        class EnemyBullet extends Bullet {
+            constructor(startPos, direction) {
+                super(startPos, direction, 10, new THREE.MeshBasicMaterial({ color: 0xffa0a0 })); // Reddish
+            }
+
+            update(delta) {
+                if(this.isDisposed) return true; 
+
+                this.mesh.position.addScaledVector(this.direction, this.speed * delta);
+                
+                // Check player hit - now checks against player.body.position
+                if (player && this.mesh.position.distanceTo(player.body.position) < PLAYER_RADIUS) {
+                    player.takeDamage(this.damage);
+                    return true; // Hit
+                }
+
+                // Check teammate hit
+                for (let i = 0; i < teammates.length; i++) {
+                    const teammate = teammates[i];
+                    if (this.mesh.position.distanceTo(teammate.mesh.position) < teammate.radius) {
+                        teammate.takeDamage(this.damage);
+                        return true; // Hit
+                    }
+                }
+                
+                return this.isOutOfBounds();
+            }
+        }
+
+        // Teammate Bullet Class (Green, damages enemies)
+        class TeammateBullet extends Bullet {
+             constructor(startPos, direction) {
+                super(startPos, direction, 15, new THREE.MeshBasicMaterial({ color: 0x10b981 })); // Greenish
+            }
+            
+            update(delta) {
+                if(this.isDisposed) return true; 
+
+                this.mesh.position.addScaledVector(this.direction, this.speed * delta);
+                
+                // Check enemy hit
+                for (let i = 0; i < enemies.length; i++) {
+                    const enemy = enemies[i];
+                    if (this.mesh.position.distanceTo(enemy.mesh.position) < enemy.radius) {
+                        enemy.takeDamage(this.damage);
+                        // Visual hit effect on enemy
+                        const originalMaterial = enemy.mesh.material;
+                        enemy.mesh.material = materialHit;
+                        setTimeout(() => {
+                            if (enemy.health > 0) {
+                                enemy.mesh.material = originalMaterial;
+                            }
+                        }, 50);
+                        return true; // Hit
+                    }
+                }
+                
+                return this.isOutOfBounds();
+            }
+        }
+
+        // Class for health pack loot
+        class HealthPack {
+            constructor(x, z) {
+                this.healAmount = 50;
+                const geom = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+                this.mesh = new THREE.Mesh(geom, materialLoot); 
+                this.mesh.position.set(x, 0.75, z);
+                scene.add(this.mesh);
+                this.isDisposed = false;
+            }
+            
+            // Check for player collision - now checks against player.body.position
+            checkCollision() {
+                if (this.isDisposed) return false;
+                if (player && this.mesh.position.distanceTo(player.body.position) < PLAYER_RADIUS + 0.8) {
+                    player.heal(this.healAmount);
+                    this.dispose();
+                    return true;
+                }
+                return false;
+            }
+
+            dispose() {
+                if (this.isDisposed) return;
+                scene.remove(this.mesh);
+                this.mesh.geometry.dispose();
+                this.isDisposed = true;
+            }
+        }
+        
+        // Base Unit Class for shared properties (Enemy and Teammate)
+        class Unit {
+            constructor(material) {
+                this.mesh = new THREE.Mesh(geomUnit, material);
+                scene.add(this.mesh);
+                this.speed = 3 + (score / 10000) * 0.5;
+                this.health = 100; 
+                this.radius = 1.5;
+                this.lastAttackTime = 0;
+                this.attackCooldown = 1500;
+                this.isDisposed = false;
+            }
+            
+            takeDamage(amount) {
+                this.health -= amount;
+                this.health = Math.max(0, this.health);
+            }
+            
+            dispose() {
+                if (this.isDisposed) return;
+                scene.remove(this.mesh);
+                this.mesh.geometry.dispose();
+                this.isDisposed = true;
+            }
+
+            // Utility to find nearest entity (Player or Teammate)
+            findNearestTarget(targets) {
+                let nearestTarget = null;
+                let minDist = Infinity;
+                for (const target of targets) {
+                    const dist = this.mesh.position.distanceTo(target.position);
+                    if (dist < minDist) {
+                        minDist = dist;
+                        nearestTarget = target;
+                    }
+                }
+                return { target: nearestTarget, distance: minDist };
+            }
+        }
+
+        class Enemy extends Unit {
+            constructor(x, z) {
+                super(materialEnemy);
+                this.mesh.position.set(x, 1.5, z);
+                this.meleeDamage = 15;
+                this.minAttackRange = 25; 
+            }
+
+            update(delta) {
+                if (this.isDisposed) return;
+                
+                // Possible targets: player and living teammates
+                const possibleTargets = [
+                    { position: player.body.position, isPlayer: true }, // Use player.body.position
+                    ...teammates.map(t => ({ position: t.mesh.position, isPlayer: false, unit: t }))
+                ];
+                
+                const { target: currentTarget, distance: dist } = this.findNearestTarget(possibleTargets);
+
+                if (!currentTarget) return; // No targets left
+
+                const targetPos = new THREE.Vector3(currentTarget.position.x, this.mesh.position.y, currentTarget.position.z);
+                
+                // Always look at the target
+                this.mesh.lookAt(targetPos);
+                this.mesh.rotation.x = 0;
+
+                if (dist > this.minAttackRange) {
+                    // Move closer
+                    const direction = new THREE.Vector3().subVectors(targetPos, this.mesh.position).normalize();
+                    direction.y = 0;
+                    this.mesh.position.addScaledVector(direction, this.speed * delta);
+                }
+
+                if (dist <= this.minAttackRange) {
+                    // Ranged attack (shoot)
+                    this.shoot(targetPos);
+                }
+
+                // Melee check (if enemy gets too close)
+                if (dist < PLAYER_RADIUS + this.radius) {
+                    this.meleeAttack(currentTarget);
+                }
+            }
+            
+            shoot(targetPos) {
+                const now = Date.now();
+                if (now - this.lastAttackTime > this.attackCooldown) {
+                    const direction = new THREE.Vector3().subVectors(targetPos, this.mesh.position);
+                    const startPos = new THREE.Vector3().copy(this.mesh.position).add(direction.normalize().multiplyScalar(2));
+                    startPos.y = PLAYER_HEIGHT / 2; 
+
+                    const bullet = new EnemyBullet(startPos, direction);
+                    enemyBullets.push(bullet);
+
+                    this.lastAttackTime = now;
+                }
+            }
+
+            meleeAttack(target) {
+                const now = Date.now();
+                if (now - this.lastAttackTime > this.attackCooldown / 3) { 
+                    if (target.isPlayer) {
+                        player.takeDamage(this.meleeDamage);
+                    } else if (target.unit) {
+                        target.unit.takeDamage(this.meleeDamage);
+                    }
+                    this.lastAttackTime = now;
+                    // Knockback 
+                    const directionAway = new THREE.Vector3().subVectors(this.mesh.position, target.position).normalize();
+                    this.mesh.position.addScaledVector(directionAway, 1.5);
+                }
+            }
+        }
+        
+        class Teammate extends Unit {
+            constructor(x, z) {
+                super(materialTeammate);
+                this.mesh.position.set(x, 1.5, z);
+                this.followDistance = 5; // Distance to maintain from player
+                this.engageRange = 30; // Range to start shooting enemy
+                this.followSpeed = PLAYER_SPEED * 0.8;
+                this.fireRate = 500;
+            }
+
+            update(delta) {
+                if (this.isDisposed) return;
+
+                // 1. Find Nearest Enemy
+                const { target: nearestEnemy, distance: distToEnemy } = this.findNearestTarget(enemies.map(e => ({ position: e.mesh.position, unit: e })));
+
+                const targetPlayer = new THREE.Vector3(player.body.position.x, this.mesh.position.y, player.body.position.z); // Use player.body.position
+                
+                if (nearestEnemy && distToEnemy < this.engageRange) {
+                    // STATE: ATTACK
+                    this.mesh.lookAt(nearestEnemy.position);
+                    this.mesh.rotation.x = 0;
+                    this.shoot(nearestEnemy.position);
+                } else {
+                    // STATE: FOLLOW
+                    const distToPlayer = this.mesh.position.distanceTo(player.body.position); // Use player.body.position
+
+                    if (distToPlayer > this.followDistance) {
+                        this.mesh.lookAt(targetPlayer);
+                        this.mesh.rotation.x = 0;
+                        const direction = new THREE.Vector3().subVectors(targetPlayer, this.mesh.position).normalize();
+                        direction.y = 0;
+                        this.mesh.position.addScaledVector(direction, this.followSpeed * delta);
+                    }
+                }
+                
+                // Clamp position within arena
+                const halfSize = ARENA_SIZE / 2 - this.radius;
+                this.mesh.position.x = THREE.MathUtils.clamp(this.mesh.position.x, -halfSize, halfSize);
+                this.mesh.position.z = THREE.MathUtils.clamp(this.mesh.position.z, -halfSize, halfSize);
+            }
+
+            shoot(targetPos) {
+                const now = Date.now();
+                if (now - this.lastAttackTime > this.fireRate) {
+                    const direction = new THREE.Vector3().subVectors(targetPos, this.mesh.position);
+                    const startPos = new THREE.Vector3().copy(this.mesh.position).add(direction.normalize().multiplyScalar(2));
+                    startPos.y = PLAYER_HEIGHT / 2; 
+
+                    const bullet = new TeammateBullet(startPos, direction);
+                    teamBullets.push(bullet);
+
+                    this.lastAttackTime = now;
+                }
+            }
+        }
+
+
+        // --- Loot Spawning Function ---
+        function spawnLoot() {
+            if (lootItems.length >= 3) return; 
+
+            // Find a random safe location within the arena walls
+            const halfSize = ARENA_SIZE / 2 - 5; 
+            const x = (Math.random() - 0.5) * (ARENA_SIZE - 10);
+            const z = (Math.random() - 0.5) * (ARENA_SIZE - 10);
+
+            const newPack = new HealthPack(x, z);
+            lootItems.push(newPack);
+        }
+
+        // --- Game Logic ---
+
+        function initGame() {
+            if (!gameInitialized) return;
+
+            enemies.forEach(e => e.dispose());
+            enemies = [];
+            teammates.forEach(t => t.dispose());
+            teammates = [];
+            enemyBullets.forEach(b => b.dispose());
+            enemyBullets = [];
+            teamBullets.forEach(b => b.dispose());
+            teamBullets = [];
+            lootItems.forEach(l => l.dispose());
+            lootItems = [];
+            
+            // Clean up previous player body if exists
+            if (player && player.body) {
+                scene.remove(player.body);
+            }
+
+            score = 0;
+            gameState = 'RUNNING';
+            
+            player = new Player(); // Creates the body and attaches camera
+            
+            // Spawn initial squad members
+            spawnTeammates(2);
+            
+            spawnEnemy(3);
+            spawnLoot(); 
+
+            if (enemySpawnInterval) clearInterval(enemySpawnInterval);
+            enemySpawnInterval = setInterval(spawnEnemy, 2500); 
+
+            document.getElementById('startGameBtn').textContent = 'MISSION ACTIVE';
+            document.getElementById('startGameBtn').disabled = true;
+            closeModal();
+            
+            if (clock) {
+                clock.start();
+            } else {
+                clock = new THREE.Clock(true);
+            }
+            
+            gameLoop();
+        }
+        
+        /**
+         * Spawns a new teammate at a safe offset from the player.
+         */
+        function spawnTeammates(count) {
+            if (!player) return;
+
+            for(let i = 0; i < count; i++) {
+                // Spawn allies slightly behind and to the side of the player (relative to player.body.position)
+                const offsetAngle = player.body.rotation.y + (Math.PI / 4) * (i * 2 + 1); 
+                const spawnDistance = 8;
+                
+                const x = player.body.position.x + Math.sin(offsetAngle) * spawnDistance;
+                const z = player.body.position.z + Math.cos(offsetAngle) * spawnDistance;
+
+                teammates.push(new Teammate(x, z));
+            }
+        }
+
+        /**
+         * Spawns enemies just outside the arena boundaries.
+         */
+        function spawnEnemy(count = 1) {
+            for (let i = 0; i < count; i++) {
+                const side = Math.floor(Math.random() * 4);
+                const posOffset = ARENA_SIZE / 2;
+                let x, z;
+                
+                const buffer = 5; 
+                const randomOffset = (Math.random() - 0.5) * (ARENA_SIZE - 10);
+
+                switch (side) {
+                    case 0: // +Z Wall (Front)
+                        x = randomOffset;
+                        z = posOffset - buffer;
+                        break;
+                    case 1: // +X Wall (Right)
+                        x = posOffset - buffer;
+                        z = randomOffset;
+                        break;
+                    case 2: // -Z Wall (Back)
+                        x = randomOffset;
+                        z = -posOffset + buffer;
+                        break;
+                    case 3: // -X Wall (Left)
+                        x = -posOffset + buffer;
+                        z = randomOffset;
+                        break;
+                }
+                enemies.push(new Enemy(x, z));
+            }
+        }
+
+        function update(delta) {
+            if (gameState !== 'RUNNING') return;
+
+            player.update(delta);
+            
+            if (isMouseDown && isPointerLocked) {
+                player.shoot();
+            }
+            
+            // 1. Update Enemy Bullets
+            for (let i = enemyBullets.length - 1; i >= 0; i--) {
+                const bullet = enemyBullets[i];
+                if (bullet.update(delta)) { // true if hit or out of bounds
+                    bullet.dispose();
+                    enemyBullets.splice(i, 1);
+                }
+            }
+            
+            // 2. Update Team Bullets
+            for (let i = teamBullets.length - 1; i >= 0; i--) {
+                const bullet = teamBullets[i];
+                if (bullet.update(delta)) { // true if hit or out of bounds
+                    bullet.dispose();
+                    teamBullets.splice(i, 1);
+                }
+            }
+
+            // 3. Update Teammates
+            for (let i = teammates.length - 1; i >= 0; i--) {
+                const teammate = teammates[i];
+                teammate.update(delta);
+
+                if (teammate.health <= 0) {
+                    teammate.dispose();
+                    teammates.splice(i, 1); 
+                }
+            }
+
+            // 4. Update Enemies
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                const enemy = enemies[i];
+                enemy.update(delta);
+
+                if (enemy.health <= 0) {
+                    enemy.dispose();
+                    enemies.splice(i, 1); 
+                    score += 100;
+                    scoreDisplay.textContent = `SCORE: ${String(score).padStart(4, '0')}`;
+                }
+            }
+            
+            // 5. Update Loot
+            for (let i = lootItems.length - 1; i >= 0; i--) {
+                const loot = lootItems[i];
+                if (loot.checkCollision()) {
+                    lootItems.splice(i, 1);
+                }
+            }
+
+            // 6. Randomly spawn loot (small chance per frame)
+            if (Math.random() < 0.005) { 
+                spawnLoot();
+            }
+            
+            // 7. Adjust spawn interval based on score
+            if (score > 1000 && enemies.length < 5 && enemySpawnInterval !== 1500) {
+                clearInterval(enemySpawnInterval);
+                enemySpawnInterval = setInterval(spawnEnemy, 1500); 
+            }
+        }
+
+        function gameLoop() {
+            if (gameState === 'RUNNING') {
+                const delta = clock.getDelta();
+                update(delta);
+                renderer.render(scene, camera);
+                requestAnimationFrame(gameLoop);
+            }
+        }
+
+        function gameOver() {
+            gameState = 'GAME_OVER';
+            clearInterval(enemySpawnInterval);
+            document.getElementById('startGameBtn').textContent = 'RESTART MISSION';
+            document.getElementById('startGameBtn').disabled = false;
+            
+            saveHighScore(score);
+            
+            if (document.pointerLockElement === renderer.domElement) {
+                document.exitPointerLock();
+            }
+
+            showModal(
+                "MISSION FAILED!", 
+                `Your score: <span class="text-yellow-400 text-3xl font-bold">${score}</span>. You've been overrun by the hostile forces.`, 
+                [
+                    { text: "RETRY", action: initGame },
+                    { text: "VIEW SCORES", action: fetchHighScores }
+                ]
+            );
+        }
+
+        // --- FPS Control Event Listeners ---
+        
+        function pointerLockChange() {
+            isPointerLocked = document.pointerLockElement === renderer.domElement;
+            if (isPointerLocked) {
+                crosshair.style.display = 'block';
+            } else {
+                crosshair.style.display = 'none';
+            }
+        }
+
+        document.addEventListener('pointerlockchange', pointerLockChange, false);
+        
+        function handleMouseMove(e) {
+            if (isPointerLocked && gameState === 'RUNNING' && player) {
+                // Yaw (Y-axis rotation) rotates the player body (controller)
+                player.body.rotation.y -= e.movementX * MOUSE_SENSITIVITY;
+
+                // Pitch (X-axis rotation) rotates the camera (child)
+                // Inverted Y-axis fix (subtraction) remains for correct look-up/down
+                let newPitch = camera.rotation.x - e.movementY * MOUSE_SENSITIVITY;
+
+                // Clamp pitch rotation (look up/down)
+                camera.rotation.x = THREE.MathUtils.clamp(newPitch, -Math.PI / 2 + 0.1, Math.PI / 2 - 0.1);
+            }
+        }
+        document.addEventListener('mousemove', handleMouseMove);
+
+        function handleMouseDown(e) {
+            if (e.button === 0) {
+                isMouseDown = true;
+                if (gameState === 'RUNNING' && isPointerLocked) {
+                    player.shoot();
+                }
+            }
+        }
+        document.addEventListener('mousedown', handleMouseDown);
+
+        function handleMouseUp(e) {
+            if (e.button === 0) {
+                isMouseDown = false;
+            }
+        }
+        document.addEventListener('mouseup', handleMouseUp);
+
+        document.addEventListener('keydown', (e) => {
+            keys[e.key.toLowerCase()] = true;
+            if ((e.key === 'r' || e.key === 'R') && gameState === 'RUNNING' && player) {
+                player.reload();
+            }
+            // Check for ESC key press to release pointer lock and potentially pause/show menu
+            if (e.key === 'Escape' && gameState === 'RUNNING' && isPointerLocked) {
+                document.exitPointerLock();
+            }
+        });
+        document.addEventListener('keyup', (e) => {
+            keys[e.key.toLowerCase()] = false;
+        });
+        
+        // Resize Handler 
+        function resizeCanvas() {
+            const container = document.getElementById('game-container');
+            // Subtract padding/border to get true inner width
+            const targetWidth = container.clientWidth - 8; 
+            const targetHeight = Math.min(600, targetWidth * 0.75);
+
+            if (renderer) {
+                camera.aspect = targetWidth / targetHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(targetWidth, targetHeight);
+            }
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        
+        window.onload = () => {
+            setupThreeJS();
+            resizeCanvas(); 
+            
+            // --- ALL DOM EVENT LISTENERS ARE NOW ATTACHED HERE ---
+            
+            // Game Click to initiate Pointer Lock and start/resume game
+            document.getElementById('gameCanvas').addEventListener('click', () => {
+                if (gameState === 'RUNNING' && renderer.domElement) {
+                    renderer.domElement.requestPointerLock();
+                }
+            });
+
+            // Button Clicks
+            document.getElementById('startGameBtn').addEventListener('click', initGame);
+            document.getElementById('reloadBtn').addEventListener('click', () => {
+                if (gameState === 'RUNNING' && player) player.reload();
+            });
+            document.getElementById('highScoresBtn').addEventListener('click', () => fetchHighScores(false));
+
+            // Show initial instruction modal
+            showModal(
+                "TACTICAL OPS 3D: SQUAD EDITION",
+                "Your squad is deployed! **Two Teammates (Blue)** will follow and engage enemies. Enemies can now shoot them too.<br><br>Click 'Start Mission', then **CLICK THE GAME AREA** to take control (Pointer Lock). Press ESC to release.<br><br><strong>Controls:</strong><br>Move: WASD | Fire: Left Click | Reload: R<br><br>Your objective is to survive and protect your squad while scoring points.",
+                [{ text: "START MISSION", action: initGame }]
+            );
+        };
+        
+        // --- Global Variable Exposure ---
+        window.initializeApp = initializeApp;
+        window.getAuth = getAuth;
+        window.signInAnonymously = signInAnonymously;
+        window.signInWithCustomToken = signInWithCustomToken;
+        window.getFirestore = getFirestore;
+        window.doc = doc;
+        window.addDoc = addDoc;
+        window.collection = collection;
+        window.query = query;
+        window.limit = limit;
+        window.getDocs = getDocs;
+
+        window.closeModal = closeModal; 
+        window.initGame = initGame;
+        window.fetchHighScores = fetchHighScores;
+    </script>
+</body>
+</html>
